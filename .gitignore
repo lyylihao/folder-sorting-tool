@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+test/output/
+test/tmp/
+test/reports/
+*.user
+*.suo
