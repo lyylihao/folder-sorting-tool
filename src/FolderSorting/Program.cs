@@ -12,6 +12,7 @@ internal static class Program
                 "install" => Install(),
                 "uninstall" => Uninstall(),
                 "apply" => Apply(commandLine),
+                "remove" => Remove(commandLine),
                 "config" => ShowConfig(),
                 "help" or "-h" or "--help" => ShowHelp(),
                 _ => Unknown(commandLine.Command)
@@ -48,6 +49,7 @@ internal static class Program
         var target = commandLine.Get("target");
         var prefix = commandLine.Get("prefix");
         var name = commandLine.Get("name");
+        IEnumerable<string> customPrefixes;
 
         if (string.IsNullOrEmpty(prefix))
         {
@@ -60,9 +62,27 @@ internal static class Program
             var category = config.Categories.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))
                            ?? throw new InvalidOperationException($"未找到分类配置：{name}");
             prefix = category.Prefix;
+            customPrefixes = config.Categories.Select(x => x.Prefix);
+        }
+        else
+        {
+            customPrefixes = [prefix];
         }
 
-        var result = FolderPrefixer.Apply(target ?? string.Empty, prefix);
+        var result = FolderPrefixer.Apply(target ?? string.Empty, prefix, customPrefixes);
+        return WritePrefixResult(result);
+    }
+
+    private static int Remove(CommandLine commandLine)
+    {
+        var target = commandLine.Get("target");
+        var config = ConfigManager.LoadOrCreate();
+        var result = FolderPrefixer.Remove(target ?? string.Empty, config.Categories.Select(x => x.Prefix));
+        return WritePrefixResult(result);
+    }
+
+    private static int WritePrefixResult(PrefixResult result)
+    {
         if (!result.IsSuccess)
         {
             Logger.Error(result.Error ?? "Unknown prefix error.");
@@ -70,9 +90,15 @@ internal static class Program
             return 1;
         }
 
-        var message = result.Skipped
-            ? $"已跳过，文件夹已包含前缀：{result.OldPath}"
-            : $"已重命名：{result.OldPath} -> {result.NewPath}";
+        var message = result.Action switch
+        {
+            PrefixAction.Added => $"已增加前缀：{result.OldPath} -> {result.NewPath}",
+            PrefixAction.Replaced => $"已替换前缀：{result.OldPath} -> {result.NewPath}",
+            PrefixAction.Removed => $"已删除前缀：{result.OldPath} -> {result.NewPath}",
+            PrefixAction.AlreadyApplied => $"已跳过，文件夹已包含目标前缀：{result.OldPath}",
+            PrefixAction.NoPrefixFound => $"已跳过，文件夹未包含自定义前缀：{result.OldPath}",
+            _ => $"已处理：{result.OldPath}"
+        };
         Logger.Info(message);
         Console.WriteLine(message);
         return 0;
@@ -96,6 +122,7 @@ internal static class Program
           FolderSorting.exe config
           FolderSorting.exe apply --name "资料" --target "C:\path\folder"
           FolderSorting.exe apply --prefix "[资料] " --target "C:\path\folder"
+          FolderSorting.exe remove --target "C:\path\folder"
 
         配置文件：
           安装目录\config.json
